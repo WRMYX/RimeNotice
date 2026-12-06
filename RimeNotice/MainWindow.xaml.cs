@@ -13,8 +13,9 @@ namespace RimeNotice;
 
 public sealed partial class MainWindow : Window
 {
-    public static NoticePresenter? Notices { get; private set; }
-    private bool _restoringSelection;
+    public static NoticePresenter? Notices { get; internal set; }
+    private bool _restoringSelection, _adaptPending, _navigationLoaded;
+    private string? _pendingNavigationTag;
     private object? _lastNavigationItem;
     private readonly Dictionary<string, (string Tag, string[] Terms)> _settingSearch = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -49,25 +50,24 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         WindowRoot.RequestedTheme = SettingsStore.Shared.Current.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
-        Notices = new NoticePresenter(() => Theme);
-        QQNotificationListener.Shared.MessageReceived += Notices.Enqueue;
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        if (AppWindow.Presenter is OverlappedPresenter minPresenter) { minPresenter.PreferredMinimumWidth = 420; minPresenter.PreferredMinimumHeight = 480; }
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.Resize(new SizeInt32(Math.Min(1000, work.Width - 48), Math.Min(720, work.Height - 48)));
         AppWindow.Move(new PointInt32(work.X + (work.Width - AppWindow.Size.Width) / 2,
             work.Y + (work.Height - AppWindow.Size.Height) / 2));
-        WindowRoot.SizeChanged += (_, _) => AdaptLayout();
-        Navigation.PaneOpened += (_, _) => AdaptLayout();
-        Navigation.PaneClosed += (_, _) => AdaptLayout();
-        ContentHost.SizeChanged += (_, _) => AdaptLayout();
+        WindowRoot.SizeChanged += (_, _) => ScheduleAdaptLayout();
+        Navigation.PaneOpened += (_, _) => ScheduleAdaptLayout();
+        Navigation.PaneClosed += (_, _) => ScheduleAdaptLayout();
+        ContentHost.SizeChanged += (_, _) => ScheduleAdaptLayout();
         ContentFrame.NavigationFailed += (_, e) =>
         {
             e.Handled = true;
             ReportNavigationError(e.SourcePageType, e.Exception);
         };
-        ContentFrame.Navigated += (_, _) => DispatcherQueue.TryEnqueue(AdaptLayout);
+        ContentFrame.Navigated += (_, _) => ScheduleAdaptLayout();
         WindowRoot.ActualThemeChanged += (_, _) => ApplyTitleBarTheme();
         ApplyTitleBarTheme();
         SettingsStore.Shared.Changed += ApplySettingsMaterial;
@@ -153,6 +153,7 @@ public sealed partial class MainWindow : Window
     }
     public void NavigateTo(string tag)
     {
+        if (!_navigationLoaded) { _pendingNavigationTag = tag; return; }
         foreach (var entry in Navigation.MenuItems) if (entry is NavigationViewItem item && item.Tag as string == tag) Navigation.SelectedItem = item;
         foreach (var entry in Navigation.FooterMenuItems) if (entry is NavigationViewItem item && item.Tag as string == tag) Navigation.SelectedItem = item;
     }
@@ -160,8 +161,12 @@ public sealed partial class MainWindow : Window
     {
         SetDeveloperMode(DeveloperSettings.Enabled);
         Navigation.IsPaneOpen = true;
-        Navigation.SelectedItem = Navigation.MenuItems[0];
-        AdaptLayout();
+        _navigationLoaded = true;
+        string? initialTag = _pendingNavigationTag;
+        _pendingNavigationTag = null;
+        if (initialTag is not null) NavigateTo(initialTag);
+        if (Navigation.SelectedItem is null) Navigation.SelectedItem = Navigation.MenuItems[0];
+        ScheduleAdaptLayout();
     }
 
     private void ApplyTitleBarTheme()
@@ -174,14 +179,26 @@ public sealed partial class MainWindow : Window
         bar.ButtonInactiveBackgroundColor = Colors.Transparent;
     }
 
+    private void ScheduleAdaptLayout()
+    {
+        if (_closed || _adaptPending) return;
+        _adaptPending = true;
+        if (!DispatcherQueue.TryEnqueue(() => { _adaptPending = false; if (!_closed) AdaptLayout(); }))
+            _adaptPending = false;
+    }
+
     private void AdaptLayout()
     {
         if (ContentHost.ActualWidth <= 0) return;
-        double width = Math.Max(0, Math.Min(1248, ContentHost.ActualWidth - (ContentHost.ActualWidth > 600 ? 72 : 48)));
+        double hostWidth = ContentHost.ActualWidth;
+        double horizontalPadding = hostWidth > 720 ? 72 : hostWidth > 520 ? 48 : 24;
+        double width = Math.Max(0, Math.Min(1248, hostWidth - horizontalPadding));
         SectionHeader.Width = width;
         ContentFrame.Width = width;
         double scale = WindowRoot.XamlRoot?.RasterizationScale ?? 1;
-        AppTitleBar.Padding = new Thickness(16, 0, Math.Max(144, AppWindow.TitleBar.RightInset / scale), 0);
+        double windowWidth = WindowRoot.ActualWidth;
+        TitleText.Visibility = windowWidth > 0 && windowWidth < 560 ? Visibility.Collapsed : Visibility.Visible;
+        AppTitleBar.Padding = new Thickness(windowWidth > 0 && windowWidth < 520 ? 12 : 16, 0, Math.Max(136, AppWindow.TitleBar.RightInset / scale), 0);
         if (ContentFrame.Content is Page page) AdaptRows(page.Content, width < 500);
     }
 
@@ -238,7 +255,7 @@ public sealed partial class MainWindow : Window
             "about" => "了解 RimeNotice。",
             _ => "查看 QQ 消息接收状态。"
         };
-        DispatcherQueue.TryEnqueue(AdaptLayout);
+        ScheduleAdaptLayout();
     }
     private void ReportNavigationError(Type? page, Exception exception)
     {

@@ -14,9 +14,34 @@ public partial class App : Application
     private NativeTrayIcon? _tray;
     private TrayMenuWindow? _menu;
     private AppInstance? _instance;
-    private bool _exiting;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _ui;
+    private bool _exiting, _mainInitializing, _pendingShowMain;
+    private string? _pendingShowSection;
     private System.Threading.Mutex? _updateMutex;
     private bool _ownsUpdateMutex;
+    public ElementTheme CurrentTheme()
+    {
+        if (Main is not null) return Main.Theme;
+        return SettingsStore.Shared.Current.Theme switch
+        {
+            1 => ElementTheme.Light,
+            2 => ElementTheme.Dark,
+            _ => Application.Current.RequestedTheme == ApplicationTheme.Dark ? ElementTheme.Dark : ElementTheme.Light
+        };
+    }
+    private MainWindow EnsureMainWindow()
+    {
+        if (Main is not null) return Main;
+        StartupDiagnostics.Write("window.create.begin");
+        Main = new MainWindow();
+        Main.AppWindow.Closing += (_, e) =>
+        {
+            if (!_exiting && _tray is not null) { e.Cancel = true; Main.AppWindow.Hide(); }
+        };
+        Main.Closed += (_, _) => { if (!_exiting) ExitApplication(); };
+        StartupDiagnostics.Write("window.create.ready");
+        return Main;
+    }
     public App()
     {
         StartupDiagnostics.Write("app.construct");
@@ -55,45 +80,76 @@ public partial class App : Application
         // Persist the first-run boundary before attempting any system startup registration.
         if(freshInstall){try{settingsStore.Save(settingsStore.Current);}catch(Exception ex){CrashLog.Write("首次设置保存",ex);freshInstall=false;}}
         StartupDiagnostics.Write("settings.load.ready");
-        StartupDiagnostics.Write("window.create.begin");
-        Main = new MainWindow();
-        StartupDiagnostics.Write("window.create.ready");
-        _ = StartupService.InitializeForNewUserAsync(freshInstall);
-        _instance.Activated += (_, activationArgs) => { if (activationArgs.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch && Array.Exists(launch.Arguments.Split(' '), a => a == "--settings")) Main.DispatcherQueue.TryEnqueue(() => ShowMain()); };
+        _ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        _instance.Activated += (_, activationArgs) =>
+        {
+            if (activationArgs.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch && Array.Exists(launch.Arguments.Split(' '), a => a == "--settings"))
+                _ui?.TryEnqueue(() => ShowMain());
+        };
         try
         {
             StartupDiagnostics.Write("tray.create.begin");
             _tray = new NativeTrayIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"));
             StartupDiagnostics.Write("tray.create.ready");
-            _tray.OpenRequested += () => Main.DispatcherQueue.TryEnqueue(() => ShowMain());
-            _tray.MenuRequested += location => Main.DispatcherQueue.TryEnqueue(() =>
+            _tray.OpenRequested += () => _ui?.TryEnqueue(() => ShowMain());
+            _tray.MenuRequested += location => _ui?.TryEnqueue(() =>
             {
                 _menu ??= new TrayMenuWindow(() => ShowMain("settings"), ExitApplication);
-                _menu.ShowAt(location, Main.Theme);
+                _menu.ShowAt(location, CurrentTheme());
             });
         }
         catch (Exception ex) { StartupDiagnostics.Write("tray.create.failed", ex); QQNotificationListener.Shared.ReportPresentationError(ex); }
-        Main.AppWindow.Closing += (_, e) =>
+
+        _mainInitializing = true;
+        if (_ui is null || !_ui.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () => InitializeMainAndListener(settings, freshInstall)))
         {
-            if (!_exiting && _tray is not null) { e.Cancel = true; Main.AppWindow.Hide(); }
-        };
-        Main.Closed += (_, _) => { if (!_exiting) ExitApplication(); };
-        // Listening must not depend on a visible settings window or its Loaded event.
+            InitializeMainAndListener(settings, freshInstall);
+        }
+    }
+    private void InitializeMainAndListener(bool settings, bool freshInstall)
+    {
+        if (_exiting) return;
+        StartupDiagnostics.Write("tray.interactive.ready");
+        var main = EnsureMainWindow();
+        _mainInitializing = false;
+        if (MainWindow.Notices is null)
+        {
+            MainWindow.Notices = new NoticePresenter(CurrentTheme);
+            QQNotificationListener.Shared.MessageReceived += MainWindow.Notices.Enqueue;
+        }
+        _ = StartupService.InitializeForNewUserAsync(freshInstall);
+        // Listening must not depend on a visible settings window or its Loaded event,
+        // but starts after the persistent hidden MainWindow is created.
         _ = QQNotificationListener.Shared.StartAsync(requestPermission: false);
         StartupDiagnostics.Write("listener.start.requested");
-        if (_tray is null || settings) Main.Activate();
-        else Main.AppWindow.Hide();
-        StartupDiagnostics.Write("launch.ready", detail: _tray is null || settings ? "settings-visible" : "tray-only");
+        bool showNow = _tray is null || settings || _pendingShowMain;
+        string? targetSection = _pendingShowSection;
+        _pendingShowMain = false;
+        _pendingShowSection = null;
+        if (showNow)
+        {
+            if (targetSection is not null) ShowMain(targetSection);
+            else main.Activate();
+        }
+        else main.AppWindow.Hide();
+        StartupDiagnostics.Write("launch.ready", detail: showNow ? "settings-visible" : "tray-only");
     }
     private static bool IsStartup(AppActivationArguments activation) =>
         activation.Kind == ExtendedActivationKind.StartupTask || activation.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch && Array.Exists(launch.Arguments.Split(' '), a => a == "--startup");
     public void ShowMain(string? section = null)
     {
-        if (Main is null || _exiting) return;
-        if (Main.AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized) p.Restore();
-        Main.AppWindow.Show(); Main.Activate();
+        if (_exiting) return;
+        if (_mainInitializing && Main is null)
+        {
+            _pendingShowMain = true;
+            if (section is not null) _pendingShowSection = section;
+            return;
+        }
+        var win = EnsureMainWindow();
+        if (section is not null) win.NavigateTo(section);
+        if (win.AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized) p.Restore();
+        win.AppWindow.Show(); win.Activate();
         StartupDiagnostics.Write("settings.opened");
-        if (section is not null) Main.NavigateTo(section);
     }
     public void ExitApplication()
     {
@@ -101,7 +157,12 @@ public partial class App : Application
         _exiting = true;
         StartupDiagnostics.Write("app.exit.requested");
         QQNotificationListener.Shared.Stop();
-        MainWindow.Notices?.Dispose();
+        if (MainWindow.Notices is not null)
+        {
+            QQNotificationListener.Shared.MessageReceived -= MainWindow.Notices.Enqueue;
+            MainWindow.Notices.Dispose();
+            MainWindow.Notices = null;
+        }
         _tray?.Dispose(); _tray = null;
         _menu?.Close(); Main?.Close();
         if(_ownsUpdateMutex){_updateMutex?.ReleaseMutex();_ownsUpdateMutex=false;}_updateMutex?.Dispose();_updateMutex=null;Exit();

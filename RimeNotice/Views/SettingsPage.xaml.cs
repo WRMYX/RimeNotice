@@ -7,8 +7,9 @@ namespace RimeNotice.Views;
 public sealed partial class SettingsPage : SettingsFormPage {
  private bool _startupUpdating,_ready;
  private readonly ToggleSwitch _startup=new(){OnContent="",OffContent="",MinHeight=36};
- private readonly TextBlock _startupDescription=new(){TextWrapping=TextWrapping.Wrap};
+ private readonly TextBlock _startupDescription=SecondaryText("",true);
  public SettingsPage(){InitializeComponent();
+  _startupDescription.Margin=new Thickness(2,0,2,4);
   Section("启动");Row("开机自启动",_startup,"登录 Windows 后在托盘中接收消息。");Rows.Children.Add(_startupDescription);
   Button("打开 Windows 启动应用设置",()=>WindowsSettingsLauncher.OpenAsync("startupapps"));
   Section("应用外观");

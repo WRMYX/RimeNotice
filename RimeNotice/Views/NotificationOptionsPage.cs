@@ -22,13 +22,19 @@ public sealed partial class NotificationOptionsPage : SettingsFormPage {
   var animationRows=new StackPanel{Spacing=8};
   void UpdatePresentation(){bool native=presentation.SelectedIndex==(int)NotificationPresentation.Native;notificationMaterial.IsEnabled=!native;animationRows.Visibility=native?Visibility.Collapsed:Visibility.Visible;presentationNote.Text=native?"使用原生 ContentDialog、默认卡片背景及自带动画。材质和自定义动画在此模式下不生效。":"使用仿原生布局和窗口背景材质；入退场动画可分别选择。";}
   presentation.SelectionChanged+=(_,_)=>{if(presentation.SelectedIndex<0)return;Save(s=>s with{Appearance=s.Appearance with{Presentation=(NotificationPresentation)presentation.SelectedIndex}});UpdatePresentation();};UpdatePresentation();
-  var picker=new ColorPicker{IsAlphaEnabled=false,MaxWidth=300,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch};
-  if(a.SolidColor.Length==9&&uint.TryParse(a.SolidColor.AsSpan(1),System.Globalization.NumberStyles.HexNumber,null,out var color))picker.Color=global::Windows.UI.Color.FromArgb(255,(byte)(color>>16),(byte)(color>>8),(byte)color);
-  var colorTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(400)};colorTimer.Tick+=(_,_)=>{colorTimer.Stop();var c=picker.Color;Save(s=>s with{Appearance=s.Appearance with{SolidColor=$"#FF{c.R:X2}{c.G:X2}{c.B:X2}"}});};
-  picker.ColorChanged+=(_,_)=>{colorTimer.Stop();colorTimer.Start();};
-  var colors=new StackPanel{Spacing=12};colors.Children.Add(picker);
-  var reset=new Button{Content="恢复主题默认颜色"};reset.Click+=(_,_)=>Save(s=>s with{Appearance=s.Appearance with{SolidColor=""}});colors.Children.Add(reset);
-  Rows.Children.Add(new Expander{Style=(Style)Application.Current.Resources["SettingExpanderStyle"],Header="纯色颜色",Content=colors,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
+  var solidExpander=new Expander{Style=(Style)Application.Current.Resources["SettingExpanderStyle"],Header="纯色颜色",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+  solidExpander.Expanding+=(_,_)=>{
+   if(solidExpander.Content is not null)return;
+   var cur=Current.Appearance;
+   var picker=new ColorPicker{IsAlphaEnabled=false,MaxWidth=300,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+   if(cur.SolidColor.Length==9&&uint.TryParse(cur.SolidColor.AsSpan(1),System.Globalization.NumberStyles.HexNumber,null,out var color))picker.Color=global::Windows.UI.Color.FromArgb(255,(byte)(color>>16),(byte)(color>>8),(byte)color);
+   var colorTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(400)};colorTimer.Tick+=(_,_)=>{colorTimer.Stop();var c=picker.Color;Save(s=>s with{Appearance=s.Appearance with{SolidColor=$"#FF{c.R:X2}{c.G:X2}{c.B:X2}"}});};
+   picker.ColorChanged+=(_,_)=>{colorTimer.Stop();colorTimer.Start();};
+   var colors=new StackPanel{Spacing=12};colors.Children.Add(picker);
+   var reset=new Button{Content="恢复主题默认颜色"};reset.Click+=(_,_)=>Save(s=>s with{Appearance=s.Appearance with{SolidColor=""}});colors.Children.Add(reset);
+   solidExpander.Content=colors;
+  };
+  Rows.Children.Add(solidExpander);
   Note("透明效果关闭、高对比度或材质不可用时，使用纯色回退。遮罩与卡片材质分开处理。");
   Section("通知排版");Choice("通知主题",["跟随设置窗口","浅色","深色"],a.NotificationTheme,i=>Save(s=>s with{Appearance=s.Appearance with{NotificationTheme=i}}));
   Number("卡片最大宽度（DIP）",a.Width,360,560,v=>Save(s=>s with{Appearance=s.Appearance with{Width=v}}));
@@ -97,11 +103,16 @@ public sealed partial class NotificationOptionsPage : SettingsFormPage {
   Note("通知预览在调试页，默认不播放声音。");
  }
  private void AddNoticeColor(string title,string selected,Func<RuleSettings,string,RuleSettings> update){
-  var picker=new ColorPicker{IsAlphaEnabled=false,MaxWidth=300,HorizontalAlignment=HorizontalAlignment.Stretch};
-  if(uint.TryParse(selected.TrimStart('#'),System.Globalization.NumberStyles.HexNumber,null,out var value))picker.Color=global::Windows.UI.Color.FromArgb(255,(byte)(value>>16),(byte)(value>>8),(byte)value);
-  var panel=new StackPanel{Spacing=8};panel.Children.Add(picker);
-  var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};var apply=new Button{Content="应用颜色"};var reset=new Button{Content="恢复默认"};
-  apply.Click+=(_,_)=>{var c=picker.Color;Save(s=>update(s,$"#FF{c.R:X2}{c.G:X2}{c.B:X2}"));};reset.Click+=(_,_)=>Save(s=>update(s,""));actions.Children.Add(apply);actions.Children.Add(reset);panel.Children.Add(actions);
-  Rows.Children.Add(new Expander{Style=(Style)Application.Current.Resources["SettingExpanderStyle"],Header=title,Content=panel,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
+  var expander=new Expander{Style=(Style)Application.Current.Resources["SettingExpanderStyle"],Header=title,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+  expander.Expanding+=(_,_)=>{
+   if(expander.Content is not null)return;
+   var picker=new ColorPicker{IsAlphaEnabled=false,MaxWidth=300,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+   if(uint.TryParse(selected.TrimStart('#'),System.Globalization.NumberStyles.HexNumber,null,out var value))picker.Color=global::Windows.UI.Color.FromArgb(255,(byte)(value>>16),(byte)(value>>8),(byte)value);
+   var panel=new StackPanel{Spacing=8};panel.Children.Add(picker);
+   var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};var apply=new Button{Content="应用颜色"};var reset=new Button{Content="恢复默认"};
+   apply.Click+=(_,_)=>{var c=picker.Color;Save(s=>update(s,$"#FF{c.R:X2}{c.G:X2}{c.B:X2}"));};reset.Click+=(_,_)=>Save(s=>update(s,""));actions.Children.Add(apply);actions.Children.Add(reset);panel.Children.Add(actions);
+   expander.Content=panel;
+  };
+  Rows.Children.Add(expander);
  }
 }

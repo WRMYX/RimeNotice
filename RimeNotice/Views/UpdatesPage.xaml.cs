@@ -28,7 +28,7 @@ public sealed partial class UpdatesPage : SettingsFormPage {
  public UpdatesPage(){InitializeComponent();Rows.Spacing=16;Rows.MaxWidth=960;
   var top=new Grid{ColumnSpacing=24,Padding=new Thickness(0,20,0,24)};
   top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(96)});top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-  var icon=(FontIcon)Microsoft.UI.Xaml.Markup.XamlReader.Load("<FontIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Glyph='&#xE895;' FontSize='72' VerticalAlignment='Top' Foreground='{ThemeResource AccentTextFillColorPrimaryBrush}'/>");top.Children.Add(icon);
+  var icon=new FontIcon{Glyph="\uE895",Style=(Style)Application.Current.Resources["AccentHeaderIconStyle"]};top.Children.Add(icon);
   var details=new StackPanel{Spacing=10};Grid.SetColumn(details,1);top.Children.Add(details);
   details.Children.Add(new TextBlock{Text="检查 RimeNotice 更新",Style=(Style)Application.Current.Resources["SubtitleTextBlockStyle"],TextWrapping=TextWrapping.Wrap});
   details.Children.Add(new TextBlock{Text="当前版本："+GitHubUpdateService.InstalledVersion});

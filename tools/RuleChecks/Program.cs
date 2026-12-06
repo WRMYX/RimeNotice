@@ -474,6 +474,56 @@ try{
  Check(closing.Snapshot.Items.Length==0&&!closing.Snapshot.IsWaiting,"close between claim and publication leaves no half-published snapshot");
  Check(NotificationAttachmentResolver.AvailableForSession(NotificationAttachmentResolver.FileIdentity(interrupted.Files[0].Path),"later-session"),"unpublished image reservation released on close");closing.Dispose();
 }finally{Directory.Delete(sessionRoot,true);}
+var parser=new SystemNotificationParser<string>();
+var parserRevisions=new NotificationRevisionTracker();
+var created=new DateTimeOffset(2026,12,6,10,0,0,TimeSpan.FromHours(8));
+int nonQqSourceReads=0,nonQqTextReads=0,nonQqLogoReads=0;
+Check(parser.Parse(10,created,()=>{nonQqSourceReads++;return new("OtherApp","other.app");},()=>{nonQqTextReads++;return ["title","body"];},()=>{nonQqLogoReads++;return "other-logo";},out bool nonQqFromCache1) is null,"non-QQ notification rejected");
+Check(!nonQqFromCache1&&nonQqSourceReads==1&&nonQqTextReads==0&&nonQqLogoReads==0,"non-QQ notification filtered before reading body or logo");
+Check(parser.Parse(10,created,()=>{nonQqSourceReads++;return new("OtherApp","other.app");},()=>{nonQqTextReads++;return ["title","body"];},()=>{nonQqLogoReads++;return "other-logo";},out bool nonQqFromCache2) is null,"cached non-QQ notification rejected on subsequent poll");
+Check(nonQqFromCache2&&nonQqSourceReads==1&&nonQqTextReads==0&&nonQqLogoReads==0,"cached non-QQ notification skips AppInfo, body, and logo reads");
+int qqSourceReads=0,qqTextReads=0,qqLogoReads=0;
+var firstParsed=parser.Parse(42,created,()=>{qqSourceReads++;return new("QQ","Tencent.QQ");},()=>{qqTextReads++;return ["张老师","第一段"];},()=>{qqLogoReads++;return "qq-logo";},out bool qqFromCache1);
+Check(!qqFromCache1&&qqSourceReads==1&&qqTextReads==1&&firstParsed is not null&&firstParsed.Message=="第一段"&&firstParsed.Logo=="qq-logo","initial QQ notification parsed with logo");
+Check(parserRevisions.Observe(firstParsed!.Key,firstParsed.Sender,firstParsed.Message),"initial QQ notification observed as new");
+var sameParsed=parser.Parse(42,created,()=>{qqSourceReads++;return new("QQ","Tencent.QQ");},()=>{qqTextReads++;return ["张老师","第一段"];},()=>{qqLogoReads++;return "qq-logo-2";},out bool qqFromCache2);
+Check(qqFromCache2&&qqSourceReads==1&&qqTextReads==2&&sameParsed is not null&&sameParsed.Key==firstParsed.Key&&!parserRevisions.Observe(sameParsed.Key,sameParsed.Sender,sameParsed.Message),"cached QQ notification skips AppInfo, re-reads body, and does not repeat unchanged message");
+var updatedParsed=parser.Parse(42,created,()=>{qqSourceReads++;return new("QQ","Tencent.QQ");},()=>{qqTextReads++;return ["张老师","第一段","第二段"];},()=>{qqLogoReads++;return "qq-logo-3";},out bool qqFromCache3);
+Check(qqFromCache3&&qqSourceReads==1&&qqTextReads==3&&updatedParsed is not null&&updatedParsed.Key==firstParsed.Key&&updatedParsed.Message=="第一段\n第二段"&&updatedParsed.Logo=="qq-logo","same ID and creation time body update skips AppInfo, re-reads body, and keeps cached logo");
+Check(parserRevisions.Observe(updatedParsed!.Key,updatedParsed.Sender,updatedParsed.Message),"same ID and creation time body update observed as changed");
+Check(qqLogoReads==1,"app logo cached per AppUserModelId across polls");
+
+// Verify ID reuse with a newer creation time in both directions (non-QQ -> QQ and QQ -> non-QQ).
+var reusedCreated=created.AddSeconds(5);
+int reuseReads=0;
+var reusedToQq=parser.Parse(10,reusedCreated,()=>{reuseReads++;return new("QQ","Tencent.QQ");},()=>["王同学","ID复用新消息"],()=>"qq-logo",out bool reuseFromCache1);
+Check(!reuseFromCache1&&reuseReads==1&&reusedToQq is not null&&reusedToQq.Message=="ID复用新消息","reused notification ID with new creation time re-reads AppInfo and accepts QQ");
+var reusedToOther=parser.Parse(42,reusedCreated,()=>{reuseReads++;return new("SystemSettings","windows.immersivecontrolpanel");},()=>["设置","正文"],()=>"other-logo",out bool reuseFromCache2);
+Check(!reuseFromCache2&&reuseReads==2&&reusedToOther is null,"reused notification ID with new creation time re-reads AppInfo and filters non-QQ");
+
+// Verify snapshot eviction removes departed notifications and forces AppInfo re-read if re-observed.
+Check(parser.CachedSourceCount==4,"source cache tracks all four distinct (Id, CreationTime) entries before eviction");
+var activeSet=new HashSet<NotificationIdentity>{new(10,reusedCreated.UtcTicks)};
+parser.RetainSources(activeSet);
+Check(parser.CachedSourceCount==1,"RetainSources evicts notifications that left the snapshot");
+int reobservedReads=0;
+var reobservedQq=parser.Parse(42,created,()=>{reobservedReads++;return new("QQ","Tencent.QQ");},()=>["张老师","重现消息"],()=>"qq-logo",out bool reobservedFromCache);
+Check(!reobservedFromCache&&reobservedReads==1&&reobservedQq is not null,"evicted notification re-reads AppInfo when appearing again");
+
+// Verify transient source failure (exception or empty/whitespace source) is not cached and retries next poll, and null logo retries next poll.
+int transientSourceCalls=0,transientLogoCalls=0;
+bool threwOnFirstAttempt=false;
+try{parser.Parse(77,created,()=>{transientSourceCalls++;throw new InvalidOperationException("RPC busy");},()=>["好友","测试"],()=>"logo",out _);}catch(InvalidOperationException){threwOnFirstAttempt=true;}
+Check(threwOnFirstAttempt&&parser.CachedSourceCount==2,"throwing source read does not pollute source cache");
+Check(parser.Parse(77,created,()=>{transientSourceCalls++;return new("   ","");},()=>["好友","测试"],()=>"logo",out bool emptyFromCache) is null&&!emptyFromCache&&parser.CachedSourceCount==2,"empty/whitespace source read is not cached and retries next poll");
+var recoveredFirst=parser.Parse(77,created,()=>{transientSourceCalls++;return new("QQ","Tencent.QQ.Preview");},()=>["好友","恢复成功"],()=>{transientLogoCalls++;return null;},out bool recoveredFromCache1);
+Check(!recoveredFromCache1&&transientSourceCalls==3&&recoveredFirst is not null&&recoveredFirst.Logo is null&&transientLogoCalls==1,"notification recovers on next poll after transient source failure and tolerates null logo");
+var recoveredSecond=parser.Parse(77,created,()=>{transientSourceCalls++;return new("QQ","Tencent.QQ.Preview");},()=>["好友","恢复成功"],()=>{transientLogoCalls++;return "recovered-logo";},out bool recoveredFromCache2);
+Check(recoveredFromCache2&&transientSourceCalls==3&&recoveredSecond is not null&&recoveredSecond.Logo=="recovered-logo"&&transientLogoCalls==2,"null logo is not cached so subsequent cached poll retries logo fallback");
+var recoveredThird=parser.Parse(77,created,()=>{transientSourceCalls++;return new("QQ","Tencent.QQ.Preview");},()=>["好友","恢复成功"],()=>{transientLogoCalls++;return "unused-logo";},out _);
+Check(recoveredThird is not null&&recoveredThird.Logo=="recovered-logo"&&transientLogoCalls==2,"recovered non-null logo is cached on subsequent polls");
+parser.Clear();
+Check(parser.CachedSourceCount==0,"Clear empties source cache on permission/mode reset");
 Console.WriteLine($"PASS: {checks} offline rule/settings checks. No QQ, UI or registry access.");
 } catch (Exception ex) { Console.Error.WriteLine("FAIL: " + ex); Environment.ExitCode = 1; }
 sealed class ManualClock : TimeProvider {

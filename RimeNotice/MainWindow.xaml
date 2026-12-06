@@ -8,9 +8,9 @@
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel x:Name="TitleBarDragRegion" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
     <Image Source="ms-appx:///Assets/RimeNotice-Logo.svg" Width="24" Height="24"/>
-    <TextBlock Text="RimeNotice 设置" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+    <TextBlock x:Name="TitleText" Text="RimeNotice 设置" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
    </StackPanel>
-   <AutoSuggestBox x:Name="SettingsSearch" controls:TitleBar.IsDragRegion="False" Grid.Column="1" Width="360" MaxWidth="420" PlaceholderText="搜索设置" HorizontalAlignment="Center" VerticalAlignment="Center" TextChanged="SettingsSearch_TextChanged" QuerySubmitted="SettingsSearch_QuerySubmitted">
+   <AutoSuggestBox x:Name="SettingsSearch" controls:TitleBar.IsDragRegion="False" Grid.Column="1" MinWidth="120" MaxWidth="360" Margin="12,0,12,0" PlaceholderText="搜索设置" HorizontalAlignment="Stretch" VerticalAlignment="Center" TextChanged="SettingsSearch_TextChanged" QuerySubmitted="SettingsSearch_QuerySubmitted">
     <AutoSuggestBox.QueryIcon><SymbolIcon Symbol="Find"/></AutoSuggestBox.QueryIcon>
    </AutoSuggestBox>
   </Grid>

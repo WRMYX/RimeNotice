@@ -68,23 +68,25 @@ public sealed class QQNotificationListener {
  }
  private async Task PollLoopAsync() {
   using var wake=new NotificationChangeWaiter();_rescan=wake.Signal;
-  SettingsStore.Shared.Changed+=wake.Signal;
+  var lastReception=SettingsStore.Shared.Current.Reception;
+  void OnSettingsChanged(){var next=SettingsStore.Shared.Current.Reception;if(next!=lastReception){lastReception=next;wake.Signal();}}
+  SettingsStore.Shared.Changed+=OnSettingsChanged;
   try {
   var sdk=new SystemNotificationSource();var uia=new UIAutomationMessageSource();
-  bool? mode=null;bool initialized=false;var known=new NotificationRevisionTracker();var diagnosticIds=new HashSet<string>();
+  bool? mode=null;bool initialized=false;bool loggedFirstReady=false;var known=new NotificationRevisionTracker();var diagnosticIds=new HashSet<string>();
   while(!_stop.IsCancellationRequested) {
    try {
     var options=SettingsStore.Shared.Current.Reception;
     QQImageIndex.Shared.Configure(options);
     bool compatible=options.UseUIAutomation;
-    if(mode!=compatible){known.Clear();diagnosticIds.Clear();initialized=false;mode=compatible;}
+    if(mode!=compatible){known.Clear();sdk.ClearCache();diagnosticIds.Clear();initialized=false;mode=compatible;}
     IMessageSource source=compatible?uia:sdk;var snapshot=await source.PollAsync(_stop.Token);ScanCount++;
     SetAccessStatus(compatible?"UIA":snapshot.AccessStatus??"Error");
     wake.Configure(options.EventDriven&&!compatible&&snapshot.Ready);
     ServiceDiagnostics.Set("接收方式",compatible?"UIA 扫描（用户选择；需可见 QQ 横幅）":wake.Subscribed?"系统通知事件 + 30 秒核对":snapshot.Ready?"系统通知定时核对":"系统通知接口等待授权或恢复");
     if(!snapshot.Ready){
      // Temporary scan failures must not turn the first recovered messages into an ignored baseline.
-     if(!compatible&&snapshot.AccessStatus is "Denied" or "Unspecified"){known.Clear();diagnosticIds.Clear();initialized=false;}
+     if(!compatible&&snapshot.AccessStatus is "Denied" or "Unspecified"){known.Clear();sdk.ClearCache();diagnosticIds.Clear();initialized=false;}
      SetStatus(snapshot.Status,snapshot.Detail,false);
     }
     else {
@@ -107,6 +109,10 @@ public sealed class QQNotificationListener {
       OnUi(()=>MessageReceived?.Invoke(notice));
      }
      diagnosticIds=ids;known.Retain(ids);initialized=true;
+     if(!loggedFirstReady){
+      loggedFirstReady=true;
+      StartupDiagnostics.Write("listener.first.ready");
+     }
      SetStatus(compatible?"UIA 兼容扫描运行中":"系统通知接口已就绪",snapshot.Detail,true);
     }
    }catch(OperationCanceledException)when(_stop.IsCancellationRequested){break;}
@@ -115,7 +121,7 @@ public sealed class QQNotificationListener {
    try{await wake.WaitAsync(TimeSpan.FromSeconds(wake.Subscribed?30:!IsRunning&&!UsingCompatibility?Math.Max(3,interval):interval),_stop.Token);}catch(OperationCanceledException){break;}
   }
  }
- finally { _rescan=null;SettingsStore.Shared.Changed-=wake.Signal; }
+ finally { _rescan=null;SettingsStore.Shared.Changed-=OnSettingsChanged; }
  }
  private void SetStatus(string title,string detail,bool running){if(Title==title&&Detail==detail&&IsRunning==running)return;Title=title;Detail=detail;IsRunning=running;OnUi(()=>StatusChanged?.Invoke());}
  public void Stop(){_stop.Cancel();_images.Dispose();QQImageIndex.Shared.Dispose();}

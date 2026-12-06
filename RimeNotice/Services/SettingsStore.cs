@@ -11,6 +11,7 @@ public sealed class SettingsStore
     {
         internal static readonly SettingsStore Instance = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RimeNotice", "settings.json"));
     }
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
     private readonly string _path;
     public RuleSettings Current { get; private set; } = RuleSettings.ForNewUser();
     public bool IsFreshInstall { get; private set; }
@@ -34,7 +35,7 @@ public sealed class SettingsStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(normalized, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(normalized, WriteOptions));
             File.Move(temporary, _path, true);
             Current = normalized; LastError = "无";
         }

@@ -18,4 +18,17 @@
   <Setter Property="BorderThickness" Value="1"/>
   <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
  </Style>
+ <Style x:Key="SecondaryTextBlockStyle" TargetType="TextBlock">
+  <Setter Property="TextWrapping" Value="Wrap"/>
+  <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+ </Style>
+ <Style x:Key="SecondaryCaptionTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+  <Setter Property="TextWrapping" Value="Wrap"/>
+  <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+ </Style>
+ <Style x:Key="AccentHeaderIconStyle" TargetType="FontIcon">
+  <Setter Property="FontSize" Value="72"/>
+  <Setter Property="VerticalAlignment" Value="Top"/>
+  <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+ </Style>
 </ResourceDictionary>
