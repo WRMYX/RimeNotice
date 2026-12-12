@@ -24,4 +24,6 @@ jobs:
       - name: Portable updater and rollback / 便携更新与回滚
         run: ./tests/RimeNotice.Update.Tests/Test-PortableUpdate.ps1
       - name: Build app and updater / 编译应用与更新器
-        run: ./tools/Build-Payload.ps1 -OutputDirectory artifacts/CI
+        run: ./tools/Build-Payload.ps1 -UseSlimSdk -OutputDirectory artifacts/CI
+      - name: Check slim SDK content
+        run: ./tools/Test-SlimSdkFiles.ps1 -Directory artifacts/CI

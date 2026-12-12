@@ -26,7 +26,7 @@ if($ExpectedPublisher -and $identity.Publisher -ne $ExpectedPublisher){throw 'Pa
 if($ExpectedVersion -and $identity.Version -ne $ExpectedVersion){throw 'Package version mismatch.'}
 if($identity.ProcessorArchitecture -ne 'x64'){throw 'Unexpected package architecture.'}
 if($manifest.Package.Applications.Application.Executable -ne 'RimeNotice.exe' -or $manifest.Package.Applications.Application.EntryPoint -ne 'Windows.FullTrustApplication'){throw 'Unexpected application entry point.'}
-foreach($name in @('RimeNotice.exe','RimeNotice.dll','RimeNotice.runtimeconfig.json','RimeNotice.deps.json','resources.pri','coreclr.dll','hostfxr.dll','hostpolicy.dll','Microsoft.UI.Xaml.dll','Microsoft.UI.Xaml.Controls.dll','Microsoft.WindowsAppRuntime.dll','Assets/icon.ico','Updater/RimeNotice.Updater.exe','Updater/RimeNotice.Updater.dll','Updater/RimeNotice.Updater.pri','Updater/coreclr.dll')){
+foreach($name in @('RimeNotice.exe','RimeNotice.dll','RimeNotice.runtimeconfig.json','RimeNotice.deps.json','resources.pri','coreclr.dll','hostfxr.dll','hostpolicy.dll','Microsoft.UI.Xaml.dll','Microsoft.UI.Xaml.Controls.dll','Microsoft.WindowsAppRuntime.dll','Assets/icon.ico')){
  if(!(Test-Path -LiteralPath (Join-Path $PackageDirectory $name) -PathType Leaf)){throw "Missing package file: $name"}
 }
 # Check the resource identity and essential XAML names, including embedded XBF resources.
@@ -41,8 +41,10 @@ if(!$AllowLegacyResourceIndex -and $mapName -ne $identity.Name){throw "PRI ident
 foreach($name in @('App.xbf','MainWindow.xbf','DesignResources.xbf')){
  if(!@($maps[0].SelectNodes(".//*[local-name()='NamedResource']") | Where-Object {$_.name -eq $name}).Count){throw "Missing XAML resource: $name"}
 }
-# Both programs must have all of their declared managed/native runtime assets.
-foreach($item in @(@{Dir=$PackageDirectory;Name='RimeNotice'},@{Dir=(Join-Path $PackageDirectory 'Updater');Name='RimeNotice.Updater'})){
+if (Test-Path -LiteralPath (Join-Path $PackageDirectory 'Updater')) { throw 'MSIX must exclude the portable updater.' }
+& (Join-Path $PSScriptRoot 'Test-SlimSdkFiles.ps1') -Directory $PackageDirectory
+# Validate the declared desktop runtime assets.
+foreach($item in @(@{Dir=$PackageDirectory;Name='RimeNotice'})){
  $assemblyVersion=[Reflection.AssemblyName]::GetAssemblyName((Join-Path $item.Dir ($item.Name+'.dll'))).Version.ToString(4)
  if($assemblyVersion -ne $identity.Version){throw "Executable/package version mismatch ($($item.Name)): $assemblyVersion versus $($identity.Version)."}
  $deps=Get-Content -LiteralPath (Join-Path $item.Dir ($item.Name+'.deps.json')) -Raw | ConvertFrom-Json -AsHashtable

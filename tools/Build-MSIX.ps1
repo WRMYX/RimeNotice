@@ -53,7 +53,7 @@ if (-not $PublishedDirectory) {
     $build = (Join-Path $stage 'build') + '\'
     # Build the self-contained desktop payload, then create its full-trust package
     # with MakeAppx; this avoids the SDK recipe task's dependency on Visual Studio.
-    & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $PublishedDirectory -Version $Version -ResourceIndexName $resourceIndexName | Out-Host
+    & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $PublishedDirectory -Version $Version -ResourceIndexName $resourceIndexName -UseSlimSdk -SkipUpdater | Out-Host
 
 }
 $PublishedDirectory = [IO.Path]::GetFullPath($PublishedDirectory)
@@ -68,10 +68,10 @@ if(!$PreserveResourceIndex -and $PSBoundParameters.ContainsKey('PublishedDirecto
  if($primary.Count -ne 1 -or $primary[0].name -ne $resourceIndexName){
   # Do not patch or mutate the shared portable payload. Compile an isolated identity-specific copy.
   $PublishedDirectory=Join-Path $stage 'identity-payload'
-  & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $PublishedDirectory -Version $Version -ResourceIndexName $resourceIndexName | Out-Host
+  & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $PublishedDirectory -Version $Version -ResourceIndexName $resourceIndexName -UseSlimSdk -SkipUpdater | Out-Host
  }
 }
-foreach ($required in @('Updater/RimeNotice.Updater.exe', 'Updater/RimeNotice.Updater.pri', 'Updater/Microsoft.UI.Xaml.dll', 'Updater/coreclr.dll', 'RimeNotice.exe', 'coreclr.dll', 'Microsoft.UI.Xaml.dll', 'RimeNotice.pri')) {
+foreach ($required in @('RimeNotice.exe', 'coreclr.dll', 'Microsoft.UI.Xaml.dll', 'RimeNotice.pri')) {
     if (-not (Test-Path -LiteralPath (Join-Path $PublishedDirectory $required))) { throw "Missing payload: $required" }
 }
 # Use a staging manifest; retain the project's publisher and package identity.
@@ -102,6 +102,7 @@ foreach ($file in Get-ChildItem -LiteralPath $PublishedDirectory -File -Recurse)
     if ($relative -eq 'RimeNotice.pri') { $relative = 'resources.pri' }
     if ($file.Extension -eq '.pdb' -or $relative -in @('AppxManifest.xml', 'Package.appxmanifest', 'AppxBlockMap.xml', 'AppxSignature.p7x', '[Content_Types].xml')) { continue }
     $firstDirectory = $relative.Split([IO.Path]::DirectorySeparatorChar)[0]
+    if ($firstDirectory -eq 'Updater') { continue }
     if ($file.Extension -eq '.mui' -or $file.Name.EndsWith('.resources.dll')) {
         try { $culture = [Globalization.CultureInfo]::GetCultureInfo($firstDirectory) } catch { $culture = $null }
         if ($culture -and $culture.Name -and $firstDirectory -notin $keepLanguages) { continue }

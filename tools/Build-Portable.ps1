@@ -21,7 +21,7 @@ if ($PublishedDirectory) {
  $PublishedDirectory=[IO.Path]::GetFullPath($PublishedDirectory)
  foreach($item in Get-ChildItem -LiteralPath $PublishedDirectory){Copy-Item -LiteralPath $item.FullName -Destination $runtime -Recurse -Force}
 } else {
- & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $runtime -Version $Version | Out-Host
+ & (Join-Path $PSScriptRoot 'Build-Payload.ps1') -OutputDirectory $runtime -Version $Version -UseSlimSdk | Out-Host
 }
 # The main project includes the optional Office integration payload in every channel.
 # WinUI MUI folders are native resources, so managed satellite filtering alone is insufficient.
@@ -40,7 +40,18 @@ foreach ($file in Get-ChildItem -LiteralPath $runtime -File -Recurse | Where-Obj
 foreach ($required in @('Updater/RimeNotice.Updater.exe', 'Updater/RimeNotice.Updater.pri', 'Updater/Microsoft.UI.Xaml.dll', 'Updater/coreclr.dll', 'RimeNotice.exe','coreclr.dll','Microsoft.UI.Xaml.dll','Assets\RimeNotice-Logo.svg')) {
     if (-not (Test-Path -LiteralPath (Join-Path $runtime $required))) { throw "Missing runtime file: $required" }
 }
+& (Join-Path $PSScriptRoot 'Test-SlimSdkFiles.ps1') -Directory $runtime
+$updaterRoot = Join-Path $runtime 'Updater'
+$layout = foreach ($file in Get-ChildItem -LiteralPath $updaterRoot -File -Recurse | Sort-Object FullName) {
+    $relative = [IO.Path]::GetRelativePath($updaterRoot, $file.FullName)
+    $mainFile = Join-Path $runtime $relative
+    $hash = (Get-FileHash -LiteralPath $file.FullName).Hash
+    $shared = (Test-Path -LiteralPath $mainFile -PathType Leaf) -and (Get-Item -LiteralPath $mainFile).Length -eq $file.Length -and (Get-FileHash -LiteralPath $mainFile).Hash -eq $hash
+    if ($shared) { Remove-Item -LiteralPath $file.FullName -Force }
+    @{ path = $relative; sha256 = $hash; shared = $shared }
+}
+@{ files = @($layout) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $updaterRoot 'layout.json') -Encoding utf8
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $zip = Join-Path $OutputDirectory ('RimeNotice-' + $Version + '-Portable-x64.zip')
 [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
-[pscustomobject]@{ Archive = $zip; Stage = $bundle; SizeMB = [Math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1) }
+[pscustomobject]@{ Archive = $zip; Stage = $bundle; SharedUpdaterFiles = @($layout | Where-Object shared).Count; SizeMB = [Math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1) }

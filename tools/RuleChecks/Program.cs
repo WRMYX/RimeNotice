@@ -524,6 +524,37 @@ var recoveredThird=parser.Parse(77,created,()=>{transientSourceCalls++;return ne
 Check(recoveredThird is not null&&recoveredThird.Logo=="recovered-logo"&&transientLogoCalls==2,"recovered non-null logo is cached on subsequent polls");
 parser.Clear();
 Check(parser.CachedSourceCount==0,"Clear empties source cache on permission/mode reset");
+var updaterFixture = Directory.CreateTempSubdirectory("rimenotice-layout-");
+try
+{
+    var updater = Directory.CreateDirectory(Path.Combine(updaterFixture.FullName, "Updater"));
+    string executable = Path.Combine(updater.FullName, "RimeNotice.Updater.exe");
+    File.WriteAllText(executable, "fixture updater");
+    string legacy = RimeNotice.Services.PortableUpdaterFiles.Prepare(updaterFixture.FullName, Path.Combine(updaterFixture.FullName, "legacy"));
+    Check(File.ReadAllText(legacy) == "fixture updater", "updater without a layout is copied");
+    string shared = Path.Combine(updaterFixture.FullName, "runtime.dll");
+    File.WriteAllText(shared, "shared runtime");
+    string Hash(string file) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+    File.WriteAllText(Path.Combine(updater.FullName, "layout.json"), System.Text.Json.JsonSerializer.Serialize(new
+    {
+        files = new[]
+        {
+            new { path = "RimeNotice.Updater.exe", sha256 = Hash(executable), shared = false },
+            new { path = "runtime.dll", sha256 = Hash(shared), shared = true }
+        }
+    }));
+    string staged = RimeNotice.Services.PortableUpdaterFiles.Prepare(updaterFixture.FullName, Path.Combine(updaterFixture.FullName, "staged"));
+    Check(File.ReadAllText(Path.Combine(Path.GetDirectoryName(staged)!, "runtime.dll")) == "shared runtime", "updater restores shared runtime");
+    File.WriteAllText(shared, "corrupt runtime");
+    bool rejected = false;
+    try { RimeNotice.Services.PortableUpdaterFiles.Prepare(updaterFixture.FullName, Path.Combine(updaterFixture.FullName, "rejected")); }
+    catch (InvalidDataException) { rejected = true; }
+    Check(rejected, "updater rejects a mismatched runtime hash");
+}
+finally
+{
+    updaterFixture.Delete(recursive: true);
+}
 Console.WriteLine($"PASS: {checks} offline rule/settings checks. No QQ, UI or registry access.");
 } catch (Exception ex) { Console.Error.WriteLine("FAIL: " + ex); Environment.ExitCode = 1; }
 sealed class ManualClock : TimeProvider {
