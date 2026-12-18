@@ -1,7 +1,5 @@
 name: Package application / 应用打包
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       release_version:
@@ -33,11 +31,12 @@ jobs:
       - name: Resolve version / 解析版本
         id: version
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
           REQUESTED_VERSION: ${{ inputs.release_version }}
         run: |
-          $tag = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME } else { $env:REQUESTED_VERSION.Trim() }
+          $tag = ([string]$env:REQUESTED_VERSION).Trim()
+          if ($tag -and $tag -cne $env:REQUESTED_VERSION) {
+            throw 'Remove leading or trailing spaces from the release version.'
+          }
           if ($tag) {
             if ($tag -notmatch '^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Use vMAJOR.MINOR.PATCH.' }
             $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
@@ -47,6 +46,34 @@ jobs:
           }
           "value=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
+      - name: Check release availability / 打包前检查标签和发布草稿
+        if: steps.version.outputs.tag != ''
+        env: &release_check_env
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: &check_release |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $null = git ls-remote --exit-code origin "refs/tags/$tag"
+          $tagStatus = $LASTEXITCODE
+          if ($tagStatus -notin 0, 2) { throw "Unable to check remote tag $tag." }
+
+          # Drafts may exist before GitHub creates their Git tag.
+          $pages = gh api --paginate --slurp "repos/$env:GH_REPO/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0 -or !$pages) { throw "Unable to list releases for $env:GH_REPO." }
+          $releases = ConvertFrom-Json -InputObject ($pages -join [Environment]::NewLine) -NoEnumerate
+          if ($releases -isnot [array] -or !$releases.Count) { throw 'Invalid release list response.' }
+          foreach ($page in $releases) {
+            if ($page -isnot [array]) { throw 'Invalid release page.' }
+            foreach ($release in $page) {
+              if ($release.tag_name -eq $tag) {
+                $kind = if ($release.draft) { 'Draft release' } else { 'Release' }
+                throw "$kind $tag already exists. $($release.html_url)"
+              }
+            }
+          }
+          if ($tagStatus -eq 0) { throw "Tag $tag already exists. $env:GITHUB_SERVER_URL/$env:GH_REPO/tree/$tag" }
       - name: Initialize and check / 初始化与检查
         run: |
           ./tools/Initialize-Build.ps1
@@ -144,6 +171,10 @@ jobs:
           path: artifacts/Store/*.msix
           archive: true
           if-no-files-found: error
+      - name: Recheck release availability / 创建草稿前再次查重
+        if: steps.version.outputs.tag != ''
+        env: *release_check_env
+        run: *check_release
       - name: Create draft release / 创建草稿发布
         if: steps.version.outputs.tag != ''
         env:
