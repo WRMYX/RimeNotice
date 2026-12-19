@@ -14,6 +14,7 @@
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <PublishProfile>win-$(Platform).pubxml</PublishProfile>
     <Version>1.1.1.0</Version>
+    <RimeReleaseBuild Condition="'$(RimeReleaseBuild)' == ''">false</RimeReleaseBuild>
     <Company>MYXMJY</Company>
     <Authors>MYXMJY</Authors>
     <Product>RimeNotice</Product>
@@ -39,7 +40,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <AssemblyMetadata Include="RimeReleaseBuild" Value="$(RimeReleaseBuild)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\WhatsNew\manifest.json" LogicalName="RimeNotice.WhatsNew.json" />
+    <Content Include="Assets\**\*" Exclude="Assets\WhatsNew\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
     <!-- Publish Properties -->

@@ -1,6 +1,7 @@
 #Requires -Version 7.2
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$Version='',[string]$ResourceIndexName='', [switch]$SkipUpdater, [switch]$UseSlimSdk)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$Version='',[string]$ResourceIndexName='', [switch]$SkipUpdater, [switch]$UseSlimSdk, [switch]$ReleaseBuild)
 $ErrorActionPreference='Stop'
+$isReleaseBuild=$ReleaseBuild.IsPresent -or ($PSBoundParameters.ContainsKey('Version') -and -not [string]::IsNullOrWhiteSpace($Version))
 . (Join-Path $PSScriptRoot 'Initialize-Build.ps1')
 if(!$Version){[xml]$m=Get-Content (Join-Path $rnRoot 'RimeNotice/Package.appxmanifest') -Raw;$Version=[string]$m.Package.Identity.Version}
 if($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Use a four component package version.'}
@@ -21,7 +22,7 @@ foreach($item in $projects){
   if($ResourceIndexName -notmatch '^[A-Za-z0-9.-]+$'){throw 'Invalid resource index name.'}
   $resourceArgs=@("/p:ProjectPriIndexName=$ResourceIndexName",'/p:ProjectPriFileName=RimeNotice.pri')
  }
- & $msbuild @hostArgs (Join-Path $rnRoot $item.Project) /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 "/p:Version=$Version" "/p:OutputPath=$build/$($item.Name)/" /p:WindowsPackageType=None /p:GenerateAppxPackageOnBuild=false /p:AppxPackageSigningEnabled=false /p:WindowsAppSDKSelfContained=true /p:SelfContained=true /p:PublishTrimmed=false /p:PublishReadyToRun=false "/p:UseSlimSdk=$($UseSlimSdk.IsPresent.ToString().ToLowerInvariant())" "/p:PublishDir=$($item.Destination)/" /p:UseSharedCompilation=false /p:BuildInParallel=false @resourceArgs /m:1 /v:minimal /nologo
+ & $msbuild @hostArgs (Join-Path $rnRoot $item.Project) /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 "/p:Version=$Version" "/p:RimeReleaseBuild=$($isReleaseBuild.ToString().ToLowerInvariant())" "/p:OutputPath=$build/$($item.Name)/" /p:WindowsPackageType=None /p:GenerateAppxPackageOnBuild=false /p:AppxPackageSigningEnabled=false /p:WindowsAppSDKSelfContained=true /p:SelfContained=true /p:PublishTrimmed=false /p:PublishReadyToRun=false "/p:UseSlimSdk=$($UseSlimSdk.IsPresent.ToString().ToLowerInvariant())" "/p:PublishDir=$($item.Destination)/" /p:UseSharedCompilation=false /p:BuildInParallel=false @resourceArgs /m:1 /v:minimal /nologo
  if($LASTEXITCODE -ne 0){throw "Publish failed: $($item.Project)"}
 }
 $required = @('RimeNotice.exe','RimeNotice.dll','RimeNotice.pri','coreclr.dll','Microsoft.UI.Xaml.dll','Assets/icon.ico')

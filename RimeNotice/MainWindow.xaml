@@ -28,6 +28,7 @@
    </NavigationView.MenuItems>
    <NavigationView.FooterMenuItems>
     <NavigationViewItem Content="常规" Tag="settings" Icon="Setting"/>
+    <NavigationViewItem Content="意见反馈" Tag="feedback" ToolTipService.ToolTip="意见反馈"><NavigationViewItem.Icon><FontIcon Glyph="&#xE939;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem x:Name="UpdateNav" Content="更新" Tag="updates" ToolTipService.ToolTip="更新"><NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem x:Name="DeveloperNav" Content="调试" Tag="debug" Icon="Repair" Visibility="Collapsed"/>
     <NavigationViewItem Content="关于" Tag="about">
@@ -44,5 +45,25 @@
      <Frame Grid.Row="1" x:Name="ContentFrame" HorizontalAlignment="Center"/>
    </Grid>
   </NavigationView>
+  <Grid x:Name="WhatsNewOverlay" Grid.RowSpan="2" Visibility="Collapsed"
+        Background="{ThemeResource ContentDialogSmokeFill}">
+   <Border x:Name="WhatsNewCard" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Padding="0"
+           CornerRadius="{ThemeResource OverlayCornerRadius}" BorderThickness="1"
+           Background="{ThemeResource ContentDialogBackground}"
+           BorderBrush="{ThemeResource ContentDialogBorderBrush}">
+    <Grid>
+     <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+     </Grid.RowDefinitions>
+     <Border x:Name="WhatsNewContentHost" Grid.Row="0" Padding="24,20,24,18"
+             Background="{ThemeResource ContentDialogTopOverlay}"
+             BorderThickness="0,0,0,1"
+             BorderBrush="{ThemeResource ContentDialogSeparatorBorderBrush}" />
+     <Border x:Name="WhatsNewCommandHost" Grid.Row="1" Padding="24,18,24,20"
+             Background="{ThemeResource ContentDialogBackground}" />
+    </Grid>
+   </Border>
+  </Grid>
  </Grid>
 </Window>

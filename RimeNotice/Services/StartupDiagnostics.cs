@@ -38,7 +38,9 @@ internal static class StartupDiagnostics
                 if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024)
                     File.Move(path, path + ".previous", true);
                 string failure = error is null ? "" : $"\nHRESULT=0x{error.HResult:X8}\n{error}";
-                File.AppendAllText(path, $"[{DateTimeOffset.Now:O}] pid={Environment.ProcessId} session={Session} {stage} {detail}{failure}\n");
+                string line = $"[{DateTimeOffset.Now:O}] pid={Environment.ProcessId} session={Session} {stage} {detail}{failure}\n";
+                File.AppendAllText(path, line);
+                RimeNotice.Core.AppLog.Write("Startup", line);
             }
         }
         catch (Exception) { }

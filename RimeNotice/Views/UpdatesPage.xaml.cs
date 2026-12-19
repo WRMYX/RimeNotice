@@ -26,6 +26,17 @@ public sealed partial class UpdatesPage : SettingsFormPage {
  private readonly TextBlock _lastChecked=new(){Text="尚未检查更新",TextWrapping=TextWrapping.Wrap};
  private bool _unloaded;
  public UpdatesPage(){InitializeComponent();Rows.Spacing=16;Rows.MaxWidth=960;
+  if(MainWindow.HasHighlights){
+   var whatsNewContent=new StackPanel{Orientation=Orientation.Horizontal,Spacing=14};
+   whatsNewContent.Children.Add(new FontIcon{Glyph="\uE945"});
+   var whatsNewText=new StackPanel{Spacing=3};
+   whatsNewText.Children.Add(new TextBlock{Text="新版亮点",FontSize=17});
+   whatsNewText.Children.Add(new TextBlock{Text="再次查看当前版本的新功能与改进",TextWrapping=TextWrapping.Wrap,Opacity=0.8});
+   whatsNewContent.Children.Add(whatsNewText);
+   var whatsNewButton=new Button{HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(18,14,18,14),Content=whatsNewContent};
+   whatsNewButton.Click+=(_,_)=>App.Instance.Main?.ShowHighlights(manual:true);
+   Rows.Children.Add(whatsNewButton);
+  }
   var top=new Grid{ColumnSpacing=24,Padding=new Thickness(0,20,0,24)};
   top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(96)});top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
   var icon=new FontIcon{Glyph="\uE895",Style=(Style)Application.Current.Resources["AccentHeaderIconStyle"]};top.Children.Add(icon);

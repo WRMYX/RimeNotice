@@ -78,7 +78,7 @@ public partial class App : Application
         var settingsStore=SettingsStore.Shared;
         bool freshInstall=settingsStore.IsFreshInstall;
         // Persist the first-run boundary before attempting any system startup registration.
-        if(freshInstall){try{settingsStore.Save(settingsStore.Current);}catch(Exception ex){CrashLog.Write("首次设置保存",ex);freshInstall=false;}}
+        if(freshInstall){try{settingsStore.Save(settingsStore.Current);MainWindow.MarkInitialHighlights();}catch(Exception ex){CrashLog.Write("首次设置保存",ex);freshInstall=false;}}
         StartupDiagnostics.Write("settings.load.ready");
         _ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _instance.Activated += (_, activationArgs) =>

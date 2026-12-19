@@ -42,9 +42,10 @@ public sealed partial class MainWindow : Window
         ["重要关键词"] = ("rules", new[]{"重要关键词", "关键词", "作业", "通知"}),
         ["启动时检查更新"] = ("updates", new[]{"启动时检查更新", "自动检查", "检查更新"}),
         ["项目地址 GitHub"] = ("about", new[]{"项目地址", "GitHub"}),
-        ["问题反馈"] = ("about", new[]{"问题反馈", "Issues", "反馈"})
+        ["意见反馈"] = ("feedback", new[]{"意见反馈", "报告问题", "功能建议", "日志", "诊断", "Issues", "反馈"}),
+        ["问题反馈"] = ("feedback", new[]{"问题反馈", "Issues", "反馈"})
     };
-    private static readonly HashSet<string> SearchPageLabels = new(StringComparer.OrdinalIgnoreCase) { "消息接收", "通知外观", "声音与语音", "语音包管理", "接收兼容", "提醒规则", "常规", "更新", "关于" };
+    private static readonly HashSet<string> SearchPageLabels = new(StringComparer.OrdinalIgnoreCase) { "消息接收", "通知外观", "声音与语音", "语音包管理", "接收兼容", "提醒规则", "常规", "意见反馈", "更新", "关于" };
 
     public MainWindow()
     {
@@ -68,10 +69,12 @@ public sealed partial class MainWindow : Window
             ReportNavigationError(e.SourcePageType, e.Exception);
         };
         ContentFrame.Navigated += (_, _) => ScheduleAdaptLayout();
-        WindowRoot.ActualThemeChanged += (_, _) => ApplyTitleBarTheme();
+        WindowRoot.ActualThemeChanged += (_, _) => { ApplyTitleBarTheme(); RefreshWhatsNewTheme(); };
         ApplyTitleBarTheme();
+        InitializeWhatsNewKeys();
+        Activated += (_, args) => { if (args.WindowActivationState != WindowActivationState.Deactivated) TryShowAutoHighlights(); };
         SettingsStore.Shared.Changed += ApplySettingsMaterial;
-        Closed += (_, _) => { _closed = true; SettingsStore.Shared.Changed -= ApplySettingsMaterial; };
+        Closed += (_, _) => { _closed = true; _whatsNewLifetime.Cancel(); CloseHighlights(); SettingsStore.Shared.Changed -= ApplySettingsMaterial; };
         ApplySettingsMaterial();
         SettingsSearch.ItemsSource = _settingSearch.Keys.Where(k => !SearchPageLabels.Contains(k)).ToArray();
         _ = CheckStartupUpdatesAsync();
@@ -199,6 +202,7 @@ public sealed partial class MainWindow : Window
         double windowWidth = WindowRoot.ActualWidth;
         TitleText.Visibility = windowWidth > 0 && windowWidth < 560 ? Visibility.Collapsed : Visibility.Visible;
         AppTitleBar.Padding = new Thickness(windowWidth > 0 && windowWidth < 520 ? 12 : 16, 0, Math.Max(136, AppWindow.TitleBar.RightInset / scale), 0);
+        UpdateWhatsNewBounds();
         if (ContentFrame.Content is Page page) AdaptRows(page.Content, width < 500);
     }
 
@@ -218,7 +222,7 @@ public sealed partial class MainWindow : Window
         Type page = key switch
         {
             "appearance" => typeof(NotificationOptionsPage), "audio" => typeof(AudioPage), "reception" => typeof(ReceptionPage), "debug" => typeof(DebugPage), "rules" => typeof(RulesPage), "settings" => typeof(SettingsPage),
-            "voices" => typeof(VoicePackagesPage), "updates" => typeof(UpdatesPage), "about" => typeof(AboutPage), _ => typeof(MonitorPage)
+            "voices" => typeof(VoicePackagesPage), "feedback" => typeof(FeedbackPage), "updates" => typeof(UpdatesPage), "about" => typeof(AboutPage), _ => typeof(MonitorPage)
         };
         try
         {
@@ -240,7 +244,7 @@ public sealed partial class MainWindow : Window
         NavigationError.IsOpen = false;
         PageTitle.Text = key switch
         {
-            "voices" => "语音包下载", "appearance" => "通知外观", "audio" => "声音与语音", "reception" => "接收兼容", "debug" => "调试", "rules" => "提醒规则", "settings" => "常规", "updates" => "更新", "about" => "关于", _ => "消息接收"
+            "voices" => "语音包下载", "appearance" => "通知外观", "audio" => "声音与语音", "reception" => "接收兼容", "debug" => "调试", "rules" => "提醒规则", "settings" => "常规", "feedback" => "意见反馈", "updates" => "更新", "about" => "关于", _ => "消息接收"
         };
         PageDescription.Text = key switch
         {
@@ -251,6 +255,7 @@ public sealed partial class MainWindow : Window
             "rules" => "设置消息分级、过滤与呼叫提醒。",
             "settings" => "设置自启动、应用主题和托盘菜单。",
             "voices" => "下载中文语音 MSIX，查看并打开文件位置。",
+            "feedback" => "报告问题、分享建议或导出诊断日志。",
             "updates" => "检查版本、查看更新说明并安装更新。",
             "about" => "了解 RimeNotice。",
             _ => "查看 QQ 消息接收状态。"
